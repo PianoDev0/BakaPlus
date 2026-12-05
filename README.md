@@ -1,18 +1,21 @@
-# BakaPlus jsou nyní Student+!
+# Student+
 
-**Moderní neoficiální Android klient** pro školní systém **Bakaláři**, navržený s důrazem na **rychlost**, čistý **design** a **funkce**, které považuji za samozřejmost.
+**Moderní neoficiální Android klient** pro školní systém **Bakaláři** a **EduPage**, navržený s důrazem na **rychlost**, čistý **design** a **funkce**, které považuji za samozřejmost.
 
 ---
 ##  Hlavní funkce
 
 * **Notifikace:** Integrované notifikace přes **FCM** v oddělených **notifikačních kanálech** na známky, úkoly, komens a další.
+* **Centrální účet:** Pro přihlášení stačí vytvořit jeden účet, na který si napojíte **školní účet** a **jídelnu** a pak se přihlašujete pouze s ním.
 * **Moderní UI:** Vzhled je zaměřen na čistě **černou barvu**, aby vynikl na **AMOLED** displejích a **šetřil baterii**.
-* **Účty:** jednoduchý přepínač účtů s nastavením **primárního účtu** a **automatického přihlášení**
 * **Průměr:** Průměr se zobrazuje i u škol, které ho oficiálně nepodporují. Ke známkám se dá nastavit **vlastní váha**.
 * **Předvídač:** Opět funkce, která se zobrazuje **na všech školách** a je lépe integrována do rozhraní, než v oficiální aplikaci.
 * **Uzamčení aplikace:** Možnost uzamknout aplikaci otiskem prstu pro ochranu soukromí.
-* **Výchozí obrazovka:** Možnost si zvolit, která stránka se zobrazí při otevření jako první.
+* **Výchozí obrazovka:** Můžeš si zvolit, která stránka se zobrazí při otevření jako první.
 * **Widget:** Zobrazení rozvrhu ještě před otevřením aplikace.
+* **Spoje:** Zobrazení spojů do školy a ze školy podle rozvrhu.
+* **Obědy:** Propojení se **Stravou.cz** a objednání obědů.
+* **Žádné ukládání hesel:** Hesla ke **školním službám** a **jídelně** se nikde **neukládají**, na serveru jsou pouze šifrované tokeny.
 
 ---
 ##  Stažení
