@@ -1,9 +1,11 @@
 **Přidáno:**
-- Synchronizace nastavení napříč zařízeními
-- Možnost vypnout oznámení pro jednotlivé účty
-- Oznámení o další hodině 10 minut předem
+- Integrace s ChatAPP (Qero)
+- mnoho dalšího...
 
 **Vylepšeno:**
 - Rychlost aplikace
-- Sjednocený styl napříč aplikací
-- Spolehlivější notifikace
+- Načítací animace
+
+**Opraveno:**
+- Vypnutí různých typů notifikací
+- Vibrace napříč aplikací

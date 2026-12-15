@@ -15,9 +15,9 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         val prefs = getSharedPreferences("BakaPlusPrefs", Context.MODE_PRIVATE)
         val type = remoteMessage.data["type"]
         val accountId = remoteMessage.data["accountId"]
+        val userId = remoteMessage.data["userId"]
 
-        val disabledAccountNotifs = prefs.getString("disabledAccountNotifs", "[]") ?: "[]"
-        if (accountId != null && disabledAccountNotifs.contains(accountId)) return
+        if (NotificationPrefs.isAccountDisabled(prefs, accountId, userId)) return
 
         if (type == "grade" && !prefs.getBoolean("notifMarks", true)) return
         if (type == "homework" && !prefs.getBoolean("notifTasks", true)) return
@@ -34,26 +34,34 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
             if (weight < threshold) return
         }
 
-        val title = remoteMessage.notification?.title ?: remoteMessage.data["title"] ?: "BakaPlus"
-        val body = remoteMessage.notification?.body ?: remoteMessage.data["body"] ?: ""
+        val title = (remoteMessage.data["title"] ?: remoteMessage.notification?.title)?.trim().orEmpty()
+        val body = (remoteMessage.data["body"] ?: remoteMessage.notification?.body ?: "").trim()
+        if (title.isEmpty() && body.isEmpty()) return
+
         val targetTab = remoteMessage.data["targetTab"]
         val targetSubject = remoteMessage.data["targetSubject"]
 
-        val channelId = when (type) {
-            "homework" -> "baka_homeworks"
-            "timetable" -> {
-                try {
-                    TimetableWidgetProvider.updateAllWidgets(this)
-                } catch (e: Exception) {
-                    e.printStackTrace()
-                }
-                "baka_timetable"
+        if (type == "timetable") {
+            try {
+                TimetableWidgetProvider.updateAllWidgets(this)
+            } catch (e: Exception) {
+                e.printStackTrace()
             }
-            "message" -> "baka_messages"
-            else -> "baka_grades"
         }
 
-        sendNotification(title, body, channelId, targetTab, targetSubject, accountId)
+        val dataChannelId = remoteMessage.data["channelId"]?.trim().orEmpty()
+        val channelId = if (dataChannelId.isNotEmpty()) {
+            dataChannelId
+        } else {
+            when (type) {
+                "homework" -> "baka_homeworks"
+                "timetable" -> "baka_timetable"
+                "message" -> "baka_messages"
+                else -> "baka_grades"
+            }
+        }
+
+        sendNotification(if (title.isNotEmpty()) title else "Student+", body, channelId, targetTab, targetSubject, accountId)
     }
 
     private fun sendNotification(

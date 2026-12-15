@@ -8,7 +8,9 @@ import android.app.PendingIntent
 import android.content.Context
 import android.content.Intent
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
 import android.graphics.Color
+import android.media.AudioAttributes
 import android.net.ConnectivityManager
 import android.net.Network
 import android.net.NetworkCapabilities
@@ -18,6 +20,10 @@ import android.os.Bundle
 import android.os.Environment
 import android.os.Handler
 import android.os.Looper
+import android.os.VibrationAttributes
+import android.os.VibrationEffect
+import android.os.Vibrator
+import android.os.VibratorManager
 import android.provider.Settings
 import android.util.Base64
 import android.view.HapticFeedbackConstants
@@ -25,11 +31,14 @@ import android.view.MotionEvent
 import android.view.View
 import android.view.WindowManager
 import android.webkit.URLUtil
+import android.webkit.ValueCallback
+import android.webkit.WebChromeClient
 import android.webkit.WebResourceError
 import android.webkit.WebResourceRequest
 import android.webkit.WebSettings
 import android.webkit.WebView
 import android.webkit.WebViewClient
+import android.widget.FrameLayout
 import android.widget.Toast
 import androidx.activity.OnBackPressedCallback
 import androidx.activity.result.contract.ActivityResultContracts
@@ -51,15 +60,33 @@ import androidx.core.net.toUri
 
 class MainActivity : AppCompatActivity() {
 
+    private lateinit var webViewContainer: FrameLayout
     private lateinit var webView: WebView
     private lateinit var splashOverlay: View
+    private lateinit var splashSpinner: SplashSpinnerSurfaceView
+    private var isWebViewInitialized = false
+    private var isActivityResumed = false
     private var isPageLoaded = false
+    private var isSplashDismissed = false
+    private var hasNavigatedPastRoot = false
     private var isOfflineErrorShown = false
+    private var loadingOfflineFallback = false
+    private val mainHandler = Handler(Looper.getMainLooper())
+    private var splashFallbackRunnable: Runnable? = null
 
     private lateinit var connectivityManager: ConnectivityManager
     private lateinit var networkCallback: ConnectivityManager.NetworkCallback
 
     private val appUrl = "https://baka.hyperlandia.cz"
+
+    private var filePathCallback: ValueCallback<Array<Uri>>? = null
+
+    private val fileChooserLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
+        filePathCallback?.onReceiveValue(
+            WebChromeClient.FileChooserParams.parseResult(result.resultCode, result.data)
+        )
+        filePathCallback = null
+    }
 
     private val importBackupLauncher = registerForActivityResult(ActivityResultContracts.StartActivityForResult()) { result ->
         if (result.resultCode == RESULT_OK) {
@@ -86,18 +113,7 @@ class MainActivity : AppCompatActivity() {
         WindowCompat.setDecorFitsSystemWindows(window, false)
         window.statusBarColor = Color.TRANSPARENT
         window.navigationBarColor = Color.TRANSPARENT
-
-        setContentView(R.layout.activity_main)
-
-        webView = findViewById(R.id.webView)
-        splashOverlay = findViewById(R.id.splashOverlay)
-        val rootLayout: View = findViewById(R.id.main)
-
-        createNotificationChannel()
-
-        val controller = WindowInsetsControllerCompat(window, window.decorView)
-        controller.isAppearanceLightStatusBars = false
-        controller.isAppearanceLightNavigationBars = false
+        window.decorView.setBackgroundColor(Color.BLACK)
 
         window.setFlags(
             WindowManager.LayoutParams.FLAG_HARDWARE_ACCELERATED,
@@ -126,9 +142,69 @@ class MainActivity : AppCompatActivity() {
             } catch (_: Exception) {}
         }
 
+        val controller = WindowInsetsControllerCompat(window, window.decorView)
+        controller.isAppearanceLightStatusBars = false
+        controller.isAppearanceLightNavigationBars = false
+
+        setContentView(R.layout.activity_main)
+
+        webViewContainer = findViewById(R.id.webViewContainer)
+        splashOverlay = findViewById(R.id.splashOverlay)
+        splashSpinner = findViewById(R.id.splashSpinner)
+        val rootLayout: View = findViewById(R.id.main)
+
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
             insets
         }
+
+        BakaPlusApp.runWhenWebViewReady(mainHandler) {
+            if (!isFinishing && !isDestroyed) {
+                splashOverlay.post {
+                    if (!isFinishing && !isDestroyed) {
+                        initWebView()
+                    }
+                }
+            }
+        }
+
+        val safetyFallback = Runnable { dismissSplashOverlay() }
+        splashFallbackRunnable = safetyFallback
+        mainHandler.postDelayed(safetyFallback, 4000)
+
+        val callback = object : OnBackPressedCallback(true) {
+            override fun handleOnBackPressed() {
+                if (isWebViewInitialized && webView.canGoBack() && !isOfflineErrorShown) {
+                    webView.goBack()
+                } else if (isWebViewInitialized) {
+                    webView.evaluateJavascript("if (window.onAndroidBackPressed) window.onAndroidBackPressed();", null)
+                }
+            }
+        }
+        onBackPressedDispatcher.addCallback(this, callback)
+        mainHandler.postDelayed({
+            if (!isFinishing && !isDestroyed) {
+                createNotificationChannel()
+                LessonAlarmScheduler.scheduleFromPrefs(this)
+            }
+        }, 1200)
+    }
+
+    private fun getInitialUrl(): String {
+        val prefs = getSharedPreferences("BakaPlusPrefs", Context.MODE_PRIVATE)
+        return if (prefs.getBoolean("isLoggedIn", false)) "$appUrl/dashboard" else appUrl
+    }
+
+    private fun initWebView() {
+        if (isWebViewInitialized || isFinishing || isDestroyed) return
+        webView = WebView(this)
+        isWebViewInitialized = true
+        webView.layoutParams = FrameLayout.LayoutParams(
+            FrameLayout.LayoutParams.MATCH_PARENT,
+            FrameLayout.LayoutParams.MATCH_PARENT
+        )
+        webView.setBackgroundColor(Color.BLACK)
+        webView.alpha = 0f
+        webViewContainer.addView(webView)
 
         webView.isFocusable = true
         webView.isFocusableInTouchMode = true
@@ -148,13 +224,15 @@ class MainActivity : AppCompatActivity() {
         webView.addJavascriptInterface(WebAppInterface(this), "AndroidApp")
         settings.domStorageEnabled = true
         settings.databaseEnabled = true
+        settings.allowFileAccess = true
+        settings.allowContentAccess = true
         settings.useWideViewPort = true
         settings.loadWithOverviewMode = true
         settings.textZoom = 100
         settings.setSupportMultipleWindows(false)
         settings.javaScriptCanOpenWindowsAutomatically = true
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-            settings.offscreenPreRaster = true
+            settings.offscreenPreRaster = false
         }
 
         val defaultUserAgent = settings.userAgentString
@@ -162,11 +240,7 @@ class MainActivity : AppCompatActivity() {
         settings.userAgentString = "$defaultUserAgent BakaPlus/$appVersion"
 
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        if (isNetworkAvailable()) {
-            settings.cacheMode = WebSettings.LOAD_DEFAULT
-        } else {
-            settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
-        }
+        settings.cacheMode = WebSettings.LOAD_DEFAULT
 
         setupNetworkCallback()
 
@@ -215,19 +289,46 @@ class MainActivity : AppCompatActivity() {
         }
 
         webView.webViewClient = object : WebViewClient() {
+            override fun onPageStarted(view: WebView?, url: String?, favicon: Bitmap?) {
+                super.onPageStarted(view, url, favicon)
+                if (loadingOfflineFallback) {
+                    loadingOfflineFallback = false
+                } else {
+                    isOfflineErrorShown = false
+                }
+                val parsedPath = url?.toUri()?.path?.trimEnd('/') ?: ""
+                if (parsedPath.isNotEmpty() && parsedPath != "/") {
+                    hasNavigatedPastRoot = true
+                    splashFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+                }
+            }
+
+            override fun onPageCommitVisible(view: WebView?, url: String?) {
+                super.onPageCommitVisible(view, url)
+                if (url != "about:blank" && !isOfflineErrorShown && !isSplashDismissed) {
+                    val parsedPath = url?.toUri()?.path?.trimEnd('/') ?: ""
+                    if (parsedPath.isNotEmpty() && parsedPath != "/") {
+                        splashFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+                        val fallback = Runnable { dismissSplashOverlay() }
+                        splashFallbackRunnable = fallback
+                        mainHandler.postDelayed(fallback, 180L)
+                    }
+                }
+            }
+
             override fun onPageFinished(view: WebView?, url: String?) {
                 super.onPageFinished(view, url)
                 if (url != "about:blank" && !isOfflineErrorShown) {
                     isPageLoaded = true
-
-                    splashOverlay.animate()
-                        .alpha(0f)
-                        .setDuration(400)
-                        .withEndAction { splashOverlay.visibility = View.GONE }
-
-                    checkNotificationPermission()
-                    injectFirebaseToken()
-                    handleIntent(intent)
+                    if (!isSplashDismissed) {
+                        val parsedPath = url?.toUri()?.path?.trimEnd('/') ?: ""
+                        val isRootRoute = parsedPath.isEmpty() || parsedPath == "/"
+                        val delayMs = if (isRootRoute && !hasNavigatedPastRoot) 650L else 250L
+                        splashFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+                        val fallback = Runnable { dismissSplashOverlay() }
+                        splashFallbackRunnable = fallback
+                        mainHandler.postDelayed(fallback, delayMs)
+                    }
                 }
             }
 
@@ -236,12 +337,25 @@ class MainActivity : AppCompatActivity() {
 
                 if (request?.isForMainFrame == true) {
                     isOfflineErrorShown = true
+                    loadingOfflineFallback = true
+                    isSplashDismissed = true
+                    splashFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+                    splashFallbackRunnable = null
+                    splashOverlay.animate().cancel()
+                    stopSplashSpinner()
+                    splashSpinner.visibility = View.GONE
+                    if (isWebViewInitialized) webView.alpha = 1f
+                    splashOverlay.alpha = 0f
+                    splashOverlay.visibility = View.GONE
+                    val retryUrl = getInitialUrl()
                     val offlineHtml = """
                         <html>
-                            <body style="background-color: #050505; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; padding: 20px;">
+                            <body style="background-color: #000000; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; padding: 20px; margin: 0;">
                                 <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" style="background: rgba(239, 68, 68, 0.1); padding: 15px; border-radius: 50px;"><path d="M10.6 10.6a5.5 5.5 0 0 1 7.7 0M14.1 14.1a.5.5 0 0 1 .7 0M7 7a10.5 10.5 0 0 1 14.8 0M3 3l18 18"/></svg>
-                                <h2 style="margin-top: 25px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;">Spojení ztraceno</h2>
-                                <p style="color: rgba(255,255,255,0.4); font-size: 11px; font-weight: bold; text-transform: uppercase; letter-spacing: 1.5px; margin-top: 5px;">Aplikace nemá uložená data.<br>Čekám na připojení k internetu...</p>
+                                <h2 style="margin-top: 24px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;">Spojení ztraceno</h2>
+                                <p style="color: rgba(255,255,255,0.55); font-size: 12px; font-weight: 600; margin-top: 6px;">Zkouším obnovit připojení k internetu...</p>
+                                <button onclick="window.location.replace('$retryUrl')" style="margin-top: 22px; padding: 12px 24px; border-radius: 12px; border: none; background: #4f46e5; color: white; font-size: 14px; font-weight: 800;">Zkusit znovu</button>
+                                <script>setTimeout(function(){ window.location.replace('$retryUrl'); }, 5000);</script>
                             </body>
                         </html>
                     """.trimIndent()
@@ -250,46 +364,149 @@ class MainActivity : AppCompatActivity() {
             }
 
             override fun shouldOverrideUrlLoading(view: WebView?, request: WebResourceRequest?): Boolean {
-                val url = request?.url?.toString() ?: return false
-                if (url.contains("github.com") && url.contains("/releases")) {
-                    val openIntent = Intent(Intent.ACTION_VIEW, Uri.parse(url))
+                val uri = request?.url ?: return false
+                val scheme = uri.scheme?.lowercase() ?: return false
+                if (scheme == "about" || scheme == "data" || scheme == "blob") {
+                    return false
+                }
+                val appHost = appUrl.toUri().host
+                if ((scheme == "http" || scheme == "https") && uri.host.equals(appHost, ignoreCase = true)) {
+                    return false
+                }
+                return try {
+                    val openIntent = Intent(Intent.ACTION_VIEW, uri).apply {
+                        addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
+                    }
                     view?.context?.startActivity(openIntent)
-                    return true
+                    true
+                } catch (_: Exception) {
+                    true
                 }
-                return false
             }
         }
 
-        webView.loadUrl(appUrl)
+        webView.webChromeClient = object : WebChromeClient() {
+            override fun onShowFileChooser(
+                webView: WebView?,
+                filePathCallback: ValueCallback<Array<Uri>>?,
+                fileChooserParams: FileChooserParams?
+            ): Boolean {
+                this@MainActivity.filePathCallback?.onReceiveValue(null)
+                this@MainActivity.filePathCallback = filePathCallback
 
-        val callback = object : OnBackPressedCallback(true) {
-            override fun handleOnBackPressed() {
-                if (webView.canGoBack() && !isOfflineErrorShown) {
-                    webView.goBack()
+                val intent = fileChooserParams?.createIntent() ?: Intent(Intent.ACTION_GET_CONTENT).apply {
+                    addCategory(Intent.CATEGORY_OPENABLE)
+                    type = "image/*"
+                }
+                return try {
+                    fileChooserLauncher.launch(intent)
+                    true
+                } catch (_: Exception) {
+                    this@MainActivity.filePathCallback?.onReceiveValue(null)
+                    this@MainActivity.filePathCallback = null
+                    false
+                }
+            }
+        }
+
+        webView.loadUrl(getInitialUrl())
+        if (isActivityResumed) {
+            webView.onResume()
+            webView.resumeTimers()
+        }
+    }
+
+    private fun stopSplashSpinner() {
+        if (::splashSpinner.isInitialized) {
+            splashSpinner.stopImmediately()
+        }
+    }
+
+    private fun dismissSplashOverlay() {
+        if (isSplashDismissed) return
+        isSplashDismissed = true
+        splashFallbackRunnable?.let { mainHandler.removeCallbacks(it) }
+        splashFallbackRunnable = null
+
+        var faded = false
+        val startFade = {
+            if (!faded && !isFinishing && !isDestroyed) {
+                faded = true
+                if (isWebViewInitialized) {
+                    webView.alpha = 1f
+                }
+                val runOverlayFade = {
+                    if (!isFinishing && !isDestroyed) {
+                        splashSpinner.visibility = View.GONE
+                        splashOverlay.animate().cancel()
+                        splashOverlay.animate()
+                            .alpha(0f)
+                            .setDuration(180)
+                            .withLayer()
+                            .withEndAction {
+                                splashOverlay.visibility = View.GONE
+                            }
+                            .start()
+                        mainHandler.postDelayed({
+                            if (!isFinishing && !isDestroyed) {
+                                checkNotificationPermission()
+                                injectFirebaseToken()
+                                handleIntent(intent)
+                            }
+                        }, 220)
+                    }
+                }
+                if (::splashSpinner.isInitialized) {
+                    splashSpinner.fadeOutAndStop(100L) {
+                        runOverlayFade()
+                    }
                 } else {
-                    webView.evaluateJavascript("if (window.onAndroidBackPressed) window.onAndroidBackPressed();", null)
+                    runOverlayFade()
                 }
             }
         }
-        onBackPressedDispatcher.addCallback(this, callback)
-        LessonAlarmScheduler.scheduleFromPrefs(this)
+
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M && isWebViewInitialized) {
+            val commitFallback = Runnable { startFade() }
+            mainHandler.postDelayed(commitFallback, 150)
+            webView.postVisualStateCallback(1L, object : WebView.VisualStateCallback() {
+                override fun onComplete(requestId: Long) {
+                    mainHandler.removeCallbacks(commitFallback)
+                    startFade()
+                }
+            })
+        } else {
+            startFade()
+        }
     }
 
     override fun onResume() {
         super.onResume()
+        isActivityResumed = true
+        if (!isWebViewInitialized) return
         webView.onResume()
         webView.resumeTimers()
         webView.requestFocus(View.FOCUS_DOWN)
+        if (isNetworkAvailable()) {
+            webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+            if (isOfflineErrorShown) {
+                isOfflineErrorShown = false
+                webView.loadUrl(getInitialUrl())
+            }
+        }
     }
 
     override fun onPause() {
         super.onPause()
-        webView.onPause()
+        isActivityResumed = false
+        if (isWebViewInitialized) {
+            webView.onPause()
+        }
     }
 
     override fun onWindowFocusChanged(hasFocus: Boolean) {
         super.onWindowFocusChanged(hasFocus)
-        if (hasFocus) {
+        if (hasFocus && isWebViewInitialized) {
             webView.requestFocus(View.FOCUS_DOWN)
         }
     }
@@ -298,7 +515,7 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
 
-        if (isPageLoaded) {
+        if (isPageLoaded && isWebViewInitialized) {
             handleIntent(intent)
         }
     }
@@ -307,10 +524,11 @@ class MainActivity : AppCompatActivity() {
         networkCallback = object : ConnectivityManager.NetworkCallback() {
             override fun onAvailable(network: Network) {
                 runOnUiThread {
+                    if (!isWebViewInitialized) return@runOnUiThread
                     webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
                     if (isOfflineErrorShown) {
                         isOfflineErrorShown = false
-                        webView.loadUrl(appUrl)
+                        webView.loadUrl(getInitialUrl())
                     } else if (isPageLoaded) {
                         webView.evaluateJavascript("if(window.silentRefresh) window.silentRefresh();", null)
                     }
@@ -319,7 +537,9 @@ class MainActivity : AppCompatActivity() {
 
             override fun onLost(network: Network) {
                 runOnUiThread {
-                    webView.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                    if (isWebViewInitialized) {
+                        webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                    }
                 }
             }
         }
@@ -333,11 +553,20 @@ class MainActivity : AppCompatActivity() {
     }
 
     override fun onDestroy() {
+        mainHandler.removeCallbacksAndMessages(null)
+        stopSplashSpinner()
+        filePathCallback?.onReceiveValue(null)
+        filePathCallback = null
         super.onDestroy()
-        connectivityManager.unregisterNetworkCallback(networkCallback)
+        if (::connectivityManager.isInitialized && ::networkCallback.isInitialized) {
+            try {
+                connectivityManager.unregisterNetworkCallback(networkCallback)
+            } catch (_: Exception) {}
+        }
     }
 
     private fun handleIntent(intent: Intent?) {
+        if (!isWebViewInitialized) return
         val targetTab = intent?.getStringExtra("targetTab")
         val targetSubject = intent?.getStringExtra("targetSubject") ?: ""
         val targetAccountId = intent?.getStringExtra("accountId") ?: ""
@@ -378,31 +607,83 @@ class MainActivity : AppCompatActivity() {
 
     inner class WebAppInterface(private val context: Context) {
 
+        private fun resolveVibrator(): Vibrator? {
+            return try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
+                    val vm = context.getSystemService(Context.VIBRATOR_MANAGER_SERVICE) as? VibratorManager
+                    vm?.defaultVibrator
+                } else {
+                    @Suppress("DEPRECATION")
+                    context.getSystemService(Context.VIBRATOR_SERVICE) as? Vibrator
+                }
+            } catch (_: Exception) {
+                null
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun hasNativeVibrator(): Boolean = true
+
         @android.webkit.JavascriptInterface
         fun performHaptic(type: String) {
-            webView.post {
-                val feedbackConstant = when (type) {
-                    "success" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        HapticFeedbackConstants.CONFIRM
+            runOnUiThread {
+                val vibrator = resolveVibrator() ?: return@runOnUiThread
+                if (!vibrator.hasVibrator()) return@runOnUiThread
+
+                try {
+                    if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
+                        val supportsAmp = vibrator.hasAmplitudeControl()
+                        val effect = when (type) {
+                            "success", "confirm" -> VibrationEffect.createWaveform(
+                                longArrayOf(0, 16, 45, 24),
+                                if (supportsAmp) intArrayOf(0, 140, 0, 210) else intArrayOf(0, -1, 0, -1),
+                                -1
+                            )
+                            "error", "reject" -> VibrationEffect.createWaveform(
+                                longArrayOf(0, 26, 40, 26),
+                                if (supportsAmp) intArrayOf(0, 220, 0, 220) else intArrayOf(0, -1, 0, -1),
+                                -1
+                            )
+                            "heavy" -> VibrationEffect.createOneShot(
+                                35,
+                                if (supportsAmp) 230 else VibrationEffect.DEFAULT_AMPLITUDE
+                            )
+                            "medium" -> VibrationEffect.createOneShot(
+                                22,
+                                if (supportsAmp) 170 else VibrationEffect.DEFAULT_AMPLITUDE
+                            )
+                            else -> VibrationEffect.createOneShot(
+                                10,
+                                if (supportsAmp) 90 else VibrationEffect.DEFAULT_AMPLITUDE
+                            )
+                        }
+                        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                            val attrs = VibrationAttributes.Builder()
+                                .setUsage(VibrationAttributes.USAGE_TOUCH)
+                                .build()
+                            vibrator.vibrate(effect, attrs)
+                        } else {
+                            @Suppress("DEPRECATION")
+                            val audioAttrs = AudioAttributes.Builder()
+                                .setUsage(AudioAttributes.USAGE_ASSISTANCE_SONIFICATION)
+                                .setContentType(AudioAttributes.CONTENT_TYPE_SONIFICATION)
+                                .build()
+                            @Suppress("DEPRECATION")
+                            vibrator.vibrate(effect, audioAttrs)
+                        }
                     } else {
-                        HapticFeedbackConstants.VIRTUAL_KEY
+                        val ms = when (type) {
+                            "success", "confirm" -> 28L
+                            "error", "reject" -> 42L
+                            "heavy" -> 35L
+                            "medium" -> 22L
+                            else -> 10L
+                        }
+                        @Suppress("DEPRECATION")
+                        vibrator.vibrate(ms)
                     }
-                    "error" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                        HapticFeedbackConstants.REJECT
-                    } else {
-                        HapticFeedbackConstants.LONG_PRESS
-                    }
-                    "medium" -> if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.M) {
-                        HapticFeedbackConstants.CONTEXT_CLICK
-                    } else {
-                        HapticFeedbackConstants.KEYBOARD_TAP
-                    }
-                    else -> HapticFeedbackConstants.CLOCK_TICK
+                } catch (_: Exception) {
                 }
-                webView.performHapticFeedback(
-                    feedbackConstant,
-                    HapticFeedbackConstants.FLAG_IGNORE_VIEW_SETTING
-                )
             }
         }
 
@@ -447,7 +728,7 @@ class MainActivity : AppCompatActivity() {
                     val contentValues = android.content.ContentValues().apply {
                         put(android.provider.MediaStore.MediaColumns.DISPLAY_NAME, filename)
                         put(android.provider.MediaStore.MediaColumns.MIME_TYPE, mimeType)
-                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "$directoryName/BakaPlus")
+                        put(android.provider.MediaStore.MediaColumns.RELATIVE_PATH, "$directoryName/Student+")
                     }
                     val uriCollection = if (isImage) {
                         android.provider.MediaStore.Images.Media.EXTERNAL_CONTENT_URI
@@ -462,14 +743,14 @@ class MainActivity : AppCompatActivity() {
                         }
                     }
                 } else {
-                    val dir = java.io.File(Environment.getExternalStoragePublicDirectory(directoryName), "BakaPlus")
+                    val dir = java.io.File(Environment.getExternalStoragePublicDirectory(directoryName), "Student+")
                     if (!dir.exists()) dir.mkdirs()
                     java.io.File(dir, filename).writeBytes(decodedBytes)
                 }
 
                 runOnUiThread {
                     val folderName = if (isImage) "Galerie" else "Stažených"
-                    Toast.makeText(context, "Uloženo do $folderName (BakaPlus)", Toast.LENGTH_LONG).show()
+                    Toast.makeText(context, "Uloženo do $folderName (Student+)", Toast.LENGTH_LONG).show()
                 }
             } catch (e: Exception) {
                 e.printStackTrace()
@@ -477,6 +758,24 @@ class MainActivity : AppCompatActivity() {
                     Toast.makeText(context, "Chyba při ukládání souboru", Toast.LENGTH_SHORT).show()
                 }
             }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun onAppReady() {
+            runOnUiThread {
+                isPageLoaded = true
+                dismissSplashOverlay()
+            }
+        }
+
+        @android.webkit.JavascriptInterface
+        fun setLoggedIn(loggedIn: Boolean) {
+            try {
+                getSharedPreferences("BakaPlusPrefs", Context.MODE_PRIVATE)
+                    .edit()
+                    .putBoolean("isLoggedIn", loggedIn)
+                    .apply()
+            } catch (_: Exception) {}
         }
 
         @android.webkit.JavascriptInterface
@@ -495,6 +794,8 @@ class MainActivity : AppCompatActivity() {
                     putBoolean("notifTasks", json.optBoolean("notifTasks", true))
                     putBoolean("notifMessages", json.optBoolean("notifMessages", true))
                     putBoolean("notifNextLesson", json.optBoolean("notifNextLesson", false))
+                    putInt("notifNextLessonMinutes", json.optInt("notifNextLessonMinutes", 10).coerceIn(1, 60))
+                    putString("activeAccountId", json.optString("activeAccountId", ""))
                     putString("disabledAccountNotifs", json.optString("disabledAccountNotifs", "[]"))
                     putString("disabledAccountSync", json.optString("disabledAccountSync", "[]"))
                     putFloat(
@@ -701,8 +1002,12 @@ class MainActivity : AppCompatActivity() {
                     })();
                 """.trimIndent()
 
-                webView.post {
-                    webView.evaluateJavascript(jsCode, null)
+                if (isWebViewInitialized) {
+                    webView.post {
+                        if (isWebViewInitialized) {
+                            webView.evaluateJavascript(jsCode, null)
+                        }
+                    }
                 }
             }
         }

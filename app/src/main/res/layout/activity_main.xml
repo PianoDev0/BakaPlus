@@ -1,18 +1,20 @@
 <FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:id="@+id/main"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="match_parent"
+    android:background="#000000">
 
-    <WebView
-        android:id="@+id/webView"
+    <FrameLayout
+        android:id="@+id/webViewContainer"
         android:layout_width="match_parent"
-        android:layout_height="match_parent" />
+        android:layout_height="match_parent"
+        android:background="#000000" />
 
     <RelativeLayout
         android:id="@+id/splashOverlay"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:background="#050505"
+        android:background="#000000"
         android:elevation="10dp">
 
         <ImageView
@@ -22,12 +24,12 @@
             android:layout_centerInParent="true"
             android:src="@drawable/ic_stat_name" />
 
-        <ProgressBar
-            android:layout_width="36dp"
-            android:layout_height="36dp"
+        <cz.jonas.bakaplus.SplashSpinnerSurfaceView
+            android:id="@+id/splashSpinner"
+            android:layout_width="40dp"
+            android:layout_height="40dp"
             android:layout_below="@id/splashLogo"
             android:layout_centerHorizontal="true"
-            android:layout_marginTop="32dp"
-            android:indeterminateTint="#FFFFFF" />
+            android:layout_marginTop="30dp" />
     </RelativeLayout>
 </FrameLayout>

@@ -22,10 +22,12 @@ object LessonAlarmScheduler {
     fun scheduleAlarms(context: Context, timetableJsonStr: String?) {
         val prefs = context.getSharedPreferences("BakaPlusPrefs", Context.MODE_PRIVATE)
         val enabled = prefs.getBoolean("notifNextLesson", false)
-        if (!enabled || timetableJsonStr.isNullOrEmpty()) {
+        if (!enabled || NotificationPrefs.isActiveAccountDisabled(prefs) || timetableJsonStr.isNullOrEmpty()) {
             cancelAllAlarms(context)
             return
         }
+        val leadMinutes = prefs.getInt("notifNextLessonMinutes", 10).coerceIn(1, 60)
+        cancelAllAlarms(context)
 
         try {
             val alarmManager = context.getSystemService(Context.ALARM_SERVICE) as? AlarmManager ?: return
@@ -64,7 +66,7 @@ object LessonAlarmScheduler {
                     cal.set(Calendar.MILLISECOND, 0)
 
                     val lessonStartMillis = cal.timeInMillis
-                    val triggerMillis = lessonStartMillis - (10 * 60 * 1000)
+                    val triggerMillis = lessonStartMillis - (leadMinutes * 60L * 1000L)
 
                     if (triggerMillis > now && triggerMillis - now < 7 * 24 * 60 * 60 * 1000) {
                         val room = hourObj.optString("room")

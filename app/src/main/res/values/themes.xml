@@ -1,13 +1,17 @@
 <resources xmlns:tools="http://schemas.android.com/tools">
     <style name="Theme.BakaPlus.Starting" parent="Theme.AppCompat.DayNight.NoActionBar">
-        <item name="windowSplashScreenBackground">#050505</item>
+        <item name="windowSplashScreenBackground">#000000</item>
         <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
         <item name="postSplashScreenTheme">@style/Theme.BakaPlus</item>
 
-        <item name="android:statusBarColor">#050505</item>
-        <item name="android:navigationBarColor">#050505</item>
-        <item name="android:windowBackground">#050505</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+        <item name="android:windowBackground">#000000</item>
     </style>
 
-    <style name="Theme.BakaPlus" parent="Base.Theme.BakaPlus" />
+    <style name="Theme.BakaPlus" parent="Base.Theme.BakaPlus">
+        <item name="android:windowBackground">#000000</item>
+        <item name="android:statusBarColor">#000000</item>
+        <item name="android:navigationBarColor">#000000</item>
+    </style>
 </resources>
