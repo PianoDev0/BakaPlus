@@ -1,2 +1,3 @@
-**Student+ v2.3.2:**
-- Přidána podpora přímého otevírání odkazů pro ověření e-mailu a reset hesla v aplikaci
+**Student+ v2.3.3:**
+- Opraven offline režim při spuštění aplikace bez internetu (automatické načtení z cache a podpora Service Workeru)
+- Přepracována obrazovka ztráty připojení pro lepší zobrazení na mobilech

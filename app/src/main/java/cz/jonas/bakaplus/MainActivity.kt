@@ -71,6 +71,7 @@ class MainActivity : AppCompatActivity() {
     private var hasNavigatedPastRoot = false
     private var isOfflineErrorShown = false
     private var loadingOfflineFallback = false
+    private var triedCacheFallback = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var splashFallbackRunnable: Runnable? = null
     private var pendingDeepLinkUrl: String? = null
@@ -246,7 +247,11 @@ class MainActivity : AppCompatActivity() {
         settings.userAgentString = "$defaultUserAgent BakaPlus/$appVersion"
 
         connectivityManager = getSystemService(Context.CONNECTIVITY_SERVICE) as ConnectivityManager
-        settings.cacheMode = WebSettings.LOAD_DEFAULT
+        settings.cacheMode = if (isNetworkAvailable()) {
+            WebSettings.LOAD_DEFAULT
+        } else {
+            WebSettings.LOAD_CACHE_ELSE_NETWORK
+        }
 
         setupNetworkCallback()
 
@@ -326,6 +331,7 @@ class MainActivity : AppCompatActivity() {
                 super.onPageFinished(view, url)
                 if (url != "about:blank" && !isOfflineErrorShown) {
                     isPageLoaded = true
+                    triedCacheFallback = false
                     if (!isSplashDismissed) {
                         val parsedPath = url?.toUri()?.path?.trimEnd('/') ?: ""
                         val isRootRoute = parsedPath.isEmpty() || parsedPath == "/"
@@ -342,6 +348,12 @@ class MainActivity : AppCompatActivity() {
                 super.onReceivedError(view, request, error)
 
                 if (request?.isForMainFrame == true) {
+                    if (!triedCacheFallback && webView.settings.cacheMode != WebSettings.LOAD_CACHE_ELSE_NETWORK) {
+                        triedCacheFallback = true
+                        webView.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
+                        webView.loadUrl(request.url?.toString() ?: getInitialUrl())
+                        return
+                    }
                     isOfflineErrorShown = true
                     loadingOfflineFallback = true
                     isSplashDismissed = true
@@ -355,13 +367,81 @@ class MainActivity : AppCompatActivity() {
                     splashOverlay.visibility = View.GONE
                     val retryUrl = getInitialUrl()
                     val offlineHtml = """
-                        <html>
-                            <body style="background-color: #000000; color: white; display: flex; flex-direction: column; align-items: center; justify-content: center; height: 100vh; font-family: 'Segoe UI', Tahoma, Geneva, Verdana, sans-serif; text-align: center; padding: 20px; margin: 0;">
-                                <svg width="48" height="48" viewBox="0 0 24 24" fill="none" stroke="#ef4444" stroke-width="2.5" style="background: rgba(239, 68, 68, 0.1); padding: 15px; border-radius: 50px;"><path d="M10.6 10.6a5.5 5.5 0 0 1 7.7 0M14.1 14.1a.5.5 0 0 1 .7 0M7 7a10.5 10.5 0 0 1 14.8 0M3 3l18 18"/></svg>
-                                <h2 style="margin-top: 24px; font-weight: 900; text-transform: uppercase; letter-spacing: 1px;">Spojení ztraceno</h2>
-                                <p style="color: rgba(255,255,255,0.55); font-size: 12px; font-weight: 600; margin-top: 6px;">Zkouším obnovit připojení k internetu...</p>
-                                <button onclick="window.location.replace('$retryUrl')" style="margin-top: 22px; padding: 12px 24px; border-radius: 12px; border: none; background: #4f46e5; color: white; font-size: 14px; font-weight: 800;">Zkusit znovu</button>
-                                <script>setTimeout(function(){ window.location.replace('$retryUrl'); }, 5000);</script>
+                        <!doctype html>
+                        <html lang="cs">
+                            <head>
+                                <meta charset="utf-8" />
+                                <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no, viewport-fit=cover" />
+                                <style>
+                                    * { box-sizing: border-box; margin: 0; padding: 0; -webkit-tap-highlight-color: transparent; }
+                                    html, body {
+                                        width: 100%;
+                                        height: 100%;
+                                        background: #000000;
+                                        color: #ffffff;
+                                        font-family: -apple-system, BlinkMacSystemFont, 'Segoe UI', Roboto, sans-serif;
+                                    }
+                                    body {
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                        padding: 24px;
+                                    }
+                                    .card {
+                                        width: 100%;
+                                        max-width: 300px;
+                                        display: flex;
+                                        flex-direction: column;
+                                        align-items: center;
+                                        text-align: center;
+                                    }
+                                    .icon {
+                                        width: 56px;
+                                        height: 56px;
+                                        border-radius: 18px;
+                                        background: rgba(239, 68, 68, 0.12);
+                                        border: 1px solid rgba(239, 68, 68, 0.25);
+                                        display: flex;
+                                        align-items: center;
+                                        justify-content: center;
+                                        color: #ef4444;
+                                    }
+                                    h2 {
+                                        margin-top: 18px;
+                                        font-size: 18px;
+                                        font-weight: 800;
+                                        letter-spacing: -0.02em;
+                                    }
+                                    p {
+                                        margin-top: 8px;
+                                        font-size: 13px;
+                                        line-height: 1.45;
+                                        color: rgba(255, 255, 255, 0.55);
+                                    }
+                                    button {
+                                        margin-top: 22px;
+                                        width: 100%;
+                                        max-width: 220px;
+                                        height: 44px;
+                                        border-radius: 12px;
+                                        border: none;
+                                        background: #4f46e5;
+                                        color: #ffffff;
+                                        font-size: 14px;
+                                        font-weight: 700;
+                                    }
+                                    button:active { transform: scale(0.97); opacity: 0.9; }
+                                </style>
+                            </head>
+                            <body>
+                                <div class="card">
+                                    <div class="icon">
+                                        <svg width="26" height="26" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M10.6 10.6a5.5 5.5 0 0 1 7.7 0M14.1 14.1a.5.5 0 0 1 .7 0M7 7a10.5 10.5 0 0 1 14.8 0M3 3l18 18"/></svg>
+                                    </div>
+                                    <h2>Bez připojení k internetu</h2>
+                                    <p>Aplikace zatím nemá uloženou offline kopii. Jakmile budeš online, načte se automaticky.</p>
+                                    <button onclick="window.location.replace('$retryUrl')">Zkusit znovu</button>
+                                </div>
                             </body>
                         </html>
                     """.trimIndent()
@@ -571,7 +651,7 @@ class MainActivity : AppCompatActivity() {
             override fun onLost(network: Network) {
                 runOnUiThread {
                     if (isWebViewInitialized) {
-                        webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
+                        webView.settings.cacheMode = WebSettings.LOAD_CACHE_ELSE_NETWORK
                     }
                 }
             }

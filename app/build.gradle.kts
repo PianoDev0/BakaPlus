@@ -15,8 +15,8 @@ android {
         applicationId = "cz.jonas.bakaplus"
         minSdk = 28
         targetSdk = 36
-        versionCode = 232
-        versionName = "2.3.2"
+        versionCode = 233
+        versionName = "2.3.3"
     }
 
     buildTypes {
