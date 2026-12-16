@@ -73,6 +73,7 @@ class MainActivity : AppCompatActivity() {
     private var loadingOfflineFallback = false
     private val mainHandler = Handler(Looper.getMainLooper())
     private var splashFallbackRunnable: Runnable? = null
+    private var pendingDeepLinkUrl: String? = null
 
     private lateinit var connectivityManager: ConnectivityManager
     private lateinit var networkCallback: ConnectivityManager.NetworkCallback
@@ -155,6 +156,11 @@ class MainActivity : AppCompatActivity() {
 
         ViewCompat.setOnApplyWindowInsetsListener(rootLayout) { v, insets ->
             insets
+        }
+
+        extractDeepLinkUrl(intent)?.let { deepLink ->
+            pendingDeepLinkUrl = deepLink
+            intent?.data = null
         }
 
         BakaPlusApp.runWhenWebViewReady(mainHandler) {
@@ -409,7 +415,8 @@ class MainActivity : AppCompatActivity() {
             }
         }
 
-        webView.loadUrl(getInitialUrl())
+        val initialTargetUrl = pendingDeepLinkUrl?.also { pendingDeepLinkUrl = null } ?: getInitialUrl()
+        webView.loadUrl(initialTargetUrl)
         if (isActivityResumed) {
             webView.onResume()
             webView.resumeTimers()
@@ -491,7 +498,8 @@ class MainActivity : AppCompatActivity() {
             webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
             if (isOfflineErrorShown) {
                 isOfflineErrorShown = false
-                webView.loadUrl(getInitialUrl())
+                val initialTargetUrl = pendingDeepLinkUrl?.also { pendingDeepLinkUrl = null } ?: getInitialUrl()
+                webView.loadUrl(initialTargetUrl)
             }
         }
     }
@@ -515,9 +523,33 @@ class MainActivity : AppCompatActivity() {
         super.onNewIntent(intent)
         setIntent(intent)
 
+        val deepLink = extractDeepLinkUrl(intent)
+        if (deepLink != null) {
+            intent.data = null
+            if (isWebViewInitialized) {
+                isOfflineErrorShown = false
+                webView.loadUrl(deepLink)
+            } else {
+                pendingDeepLinkUrl = deepLink
+            }
+            return
+        }
+
         if (isPageLoaded && isWebViewInitialized) {
             handleIntent(intent)
         }
+    }
+
+    private fun extractDeepLinkUrl(intent: Intent?): String? {
+        if (intent?.action != Intent.ACTION_VIEW) return null
+        val uri = intent.data ?: return null
+        val scheme = uri.scheme?.lowercase() ?: return null
+        if (scheme != "https" && scheme != "http") return null
+        val appHost = appUrl.toUri().host ?: return null
+        if (!uri.host.equals(appHost, ignoreCase = true)) return null
+        val path = uri.path ?: return null
+        if (!path.startsWith("/verify-email") && !path.startsWith("/reset-password")) return null
+        return uri.buildUpon().scheme("https").build().toString()
     }
 
     private fun setupNetworkCallback() {
@@ -528,7 +560,8 @@ class MainActivity : AppCompatActivity() {
                     webView.settings.cacheMode = WebSettings.LOAD_DEFAULT
                     if (isOfflineErrorShown) {
                         isOfflineErrorShown = false
-                        webView.loadUrl(getInitialUrl())
+                        val initialTargetUrl = pendingDeepLinkUrl?.also { pendingDeepLinkUrl = null } ?: getInitialUrl()
+                        webView.loadUrl(initialTargetUrl)
                     } else if (isPageLoaded) {
                         webView.evaluateJavascript("if(window.silentRefresh) window.silentRefresh();", null)
                     }

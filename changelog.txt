@@ -1,2 +1,2 @@
-**Oprava verze 2.3 (v2.3.1):**
-- Nastavení a ztlumení notifikací (kategorie, minimální váha, noční klid, oznámení další hodiny) je nyní vyhodnocováno samostatně pro každý účet na zařízení místo globálně.
+**Student+ v2.3.2:**
+- Přidána podpora přímého otevírání odkazů pro ověření e-mailu a reset hesla v aplikaci
