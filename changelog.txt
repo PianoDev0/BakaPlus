@@ -1,11 +1,2 @@
-**Přidáno:**
-- Integrace s ChatAPP (Qero)
-- mnoho dalšího...
-
-**Vylepšeno:**
-- Rychlost aplikace
-- Načítací animace
-
-**Opraveno:**
-- Vypnutí různých typů notifikací
-- Vibrace napříč aplikací
+**Oprava verze 2.3 (v2.3.1):**
+- Nastavení a ztlumení notifikací (kategorie, minimální váha, noční klid, oznámení další hodiny) je nyní vyhodnocováno samostatně pro každý účet na zařízení místo globálně.

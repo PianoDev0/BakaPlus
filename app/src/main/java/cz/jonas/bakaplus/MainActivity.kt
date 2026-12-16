@@ -790,12 +790,15 @@ class MainActivity : AppCompatActivity() {
                 val json = JSONObject(jsonStr)
                 val prefs = getSharedPreferences("BakaPlusPrefs", Context.MODE_PRIVATE)
                 prefs.edit().apply {
+                    putBoolean("notifEnabled", json.optBoolean("notifEnabled", true))
                     putBoolean("notifMarks", json.optBoolean("notifMarks", true))
                     putBoolean("notifTasks", json.optBoolean("notifTasks", true))
                     putBoolean("notifMessages", json.optBoolean("notifMessages", true))
                     putBoolean("notifNextLesson", json.optBoolean("notifNextLesson", false))
                     putInt("notifNextLessonMinutes", json.optInt("notifNextLessonMinutes", 10).coerceIn(1, 60))
+                    putString("activeUserId", json.optString("activeUserId", ""))
                     putString("activeAccountId", json.optString("activeAccountId", ""))
+                    putString("accountNotifPrefs", json.optString("accountNotifPrefs", "{}"))
                     putString("disabledAccountNotifs", json.optString("disabledAccountNotifs", "[]"))
                     putString("disabledAccountSync", json.optString("disabledAccountSync", "[]"))
                     putFloat(

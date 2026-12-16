@@ -17,21 +17,21 @@ class MyFirebaseMessagingService : FirebaseMessagingService() {
         val accountId = remoteMessage.data["accountId"]
         val userId = remoteMessage.data["userId"]
 
-        if (NotificationPrefs.isAccountDisabled(prefs, accountId, userId)) return
+        val cfg = NotificationPrefs.getForAccount(prefs, accountId, userId)
+        if (!cfg.enabled) return
 
-        if (type == "grade" && !prefs.getBoolean("notifMarks", true)) return
-        if (type == "homework" && !prefs.getBoolean("notifTasks", true)) return
-        if (type == "message" && !prefs.getBoolean("notifMessages", true)) return
+        if (type == "grade" && !cfg.notifMarks) return
+        if (type == "homework" && !cfg.notifTasks) return
+        if (type == "message" && !cfg.notifMessages) return
 
-        if (prefs.getBoolean("notifQuietHours", false)) {
+        if (cfg.notifQuietHours) {
             val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
             if (currentHour >= 22 || currentHour < 6) return
         }
 
         if (type == "grade") {
-            val threshold = prefs.getFloat("notifWeightThreshold", 1f)
             val weight = remoteMessage.data["weight"]?.toFloatOrNull() ?: 1f
-            if (weight < threshold) return
+            if (weight < cfg.notifWeightThreshold) return
         }
 
         val title = (remoteMessage.data["title"] ?: remoteMessage.notification?.title)?.trim().orEmpty()

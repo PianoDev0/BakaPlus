@@ -19,10 +19,10 @@ class LessonAlarmReceiver : BroadcastReceiver() {
 
         if (action == LessonAlarmScheduler.ACTION_LESSON_ALARM) {
             val prefs = context.getSharedPreferences("BakaPlusPrefs", Context.MODE_PRIVATE)
-            if (!prefs.getBoolean("notifNextLesson", false)) return
-            if (NotificationPrefs.isActiveAccountDisabled(prefs)) return
+            val cfg = NotificationPrefs.getForActiveAccount(prefs)
+            if (!cfg.enabled || !cfg.notifNextLesson) return
 
-            if (prefs.getBoolean("notifQuietHours", false)) {
+            if (cfg.notifQuietHours) {
                 val currentHour = Calendar.getInstance().get(Calendar.HOUR_OF_DAY)
                 if (currentHour >= 22 || currentHour < 6) return
             }
