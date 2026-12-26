@@ -1,3 +1,7 @@
+# Upozornění!
+# Toto je legacy verze aplikace, která již není udržována. Nová nativní aplikace je v repozitáři [StudentPlus](https://github.com/PianoDev0/StudentPlus)
+
+
 # Student+
 
 **Moderní neoficiální Android klient** pro školní systém **Bakaláři** a **EduPage**, navržený s důrazem na **rychlost**, čistý **design** a **funkce**, které považuji za samozřejmost.
