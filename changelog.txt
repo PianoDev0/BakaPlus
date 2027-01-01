@@ -1,3 +1,2 @@
-**Student+ v2.3.3:**
-- Opraven offline režim při spuštění aplikace bez internetu (automatické načtení z cache a podpora Service Workeru)
-- Přepracována obrazovka ztráty připojení pro lepší zobrazení na mobilech
+**Student+ v2.3.4:**
+- Přesměrování aplikace na novou doménu app.studentplus.cz

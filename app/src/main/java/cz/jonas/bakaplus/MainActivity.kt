@@ -79,7 +79,7 @@ class MainActivity : AppCompatActivity() {
     private lateinit var connectivityManager: ConnectivityManager
     private lateinit var networkCallback: ConnectivityManager.NetworkCallback
 
-    private val appUrl = "https://baka.hyperlandia.cz"
+    private val appUrl = "https://app.studentplus.cz"
 
     private var filePathCallback: ValueCallback<Array<Uri>>? = null
 

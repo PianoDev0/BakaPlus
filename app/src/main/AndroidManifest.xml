@@ -47,7 +47,7 @@
                 <category android:name="android.intent.category.BROWSABLE" />
                 <data android:scheme="https" />
                 <data android:scheme="http" />
-                <data android:host="baka.hyperlandia.cz" />
+                <data android:host="app.studentplus.cz" />
                 <data android:pathPrefix="/verify-email" />
                 <data android:pathPrefix="/reset-password" />
             </intent-filter>
